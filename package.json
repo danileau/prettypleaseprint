@@ -55,21 +55,21 @@
     "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
-    "@better-auth/passkey": "1.7.28",
+    "@better-auth/passkey": "1.7.29",
     "@prisma/client": "6.19.3",
-    "better-auth": "1.7.28",
+    "better-auth": "1.7.29",
     "fflate": "^0.8.3",
     "next": "15.5.29",
-    "next-intl": "4.16.2",
-    "nodemailer": "10.6.1",
+    "next-intl": "4.16.3",
+    "nodemailer": "10.6.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "resend": "6.40.1",
+    "resend": "6.41.0",
     "three": "^0.187.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "^3.1178.0",
+    "@aws-sdk/client-s3": "^3.1184.0",
     "@swc/helpers": "0.5.24",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "22.20.7",
