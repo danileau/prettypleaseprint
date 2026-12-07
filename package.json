@@ -78,7 +78,7 @@
     "@types/react-dom": "19.3.0",
     "@types/three": "^0.187.0",
     "prisma": "6.19.3",
-    "puppeteer-core": "^25.19.0",
+    "puppeteer-core": "^26.0.0",
     "swagger-ui-dist": "^5.36.0",
     "tailwindcss": "4.3.5",
     "tsx": "^4.23.15",
