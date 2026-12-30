@@ -17,6 +17,15 @@ Notable changes. Every entry names a released version; deployments pin
 
 ### Fixed
 
+- **Known vulnerabilities in nodemailer are patched** (#146). `nodemailer`
+  10.6.1 → 11.4.1, the first release past every advisory published for it
+  this month. 11 is a major version with one breaking change: text that is
+  not entirely an address is refused instead of repaired. The one place that
+  can reach a deployment is `MAIL_FROM`: with something written after the
+  address (`print@office.example Print Room`), or the address in quotes,
+  sending now fails. `Print Room <print@office.example>` and a bare address
+  work as before. No migration.
+
 - **The deploy wizard could not read the release list under sudo on
   TrueNAS.** It stopped at "could not read the list" after a screenful of
   `sudo: argv[2] mismatch, expected …, got …`. Sudo with subcommand logging
