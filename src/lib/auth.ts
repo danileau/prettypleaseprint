@@ -220,6 +220,10 @@ export const auth = betterAuth({
       // action, say — go straight past it, so a method that is off is refused
       // here as well.
       if (disabled.has(ctx.path)) throw new APIError("NOT_FOUND");
+      // The admin plugin's own endpoints: middleware answers 404 for them over
+      // HTTP, and this does in process. `/admin/set-role` knows none of the
+      // rules in src/lib/roles.ts.
+      if (ctx.path.startsWith("/admin/")) throw new APIError("NOT_FOUND");
 
       // The name an authenticator shows for this instance when a passkey is
       // added — PASSKEY_RP_NAME, or the owner's setting (src/lib/settings.ts),

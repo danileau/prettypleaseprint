@@ -30,6 +30,7 @@ export type AuditAction =
   | "auth.sso_link_refused"
   | "auth.sso_unlinked"
   | "user.role_changed"
+  | "user.ownership_transferred"
   | "user.mail_preference_changed"
   | "mail.test_sent"
   | "mail.test_failed"

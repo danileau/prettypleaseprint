@@ -239,21 +239,32 @@ page shows:
 
 - **A fresh sign-in first.** A new admin outlives any stolen session; so does
   taking one away.
-- **Nobody changes their own role.** That is also what keeps the last admin:
-  every demotion is somebody else's, so whoever does it is still an admin.
-  Two admins demoting each other at the same moment are serialised — the
-  change locks every admin row first — so one of them wins and one is left.
+- **Nobody changes their own role, and nobody makes the owner a member.** So
+  there is always an admin, and always the owner among them. Two admins
+  demoting each other at the same moment are serialised — the change locks
+  every admin row first — so one of them wins and one is left.
+- **Only the owner hands the printer over,** to somebody who is an admin
+  already (**Hand the printer over?** on their row, after a fresh sign-in).
+  They stay an admin, and the new owner can change that; only the new owner
+  can hand it back. On the trail as `user.ownership_transferred`.
 - **Both directions end the person's sessions,** so a demoted admin does not
   keep the pass open in a tab, and a promoted member picks it up at their
-  next sign-in.
+  next sign-in. They also kill any reset link still out for that person.
 - **Not a suspended account,** and an admin is not suspended while they are
   one, nor is their password reset from the guest list — that link would let
   one admin into another's account. Make them a member first.
 - **On the audit trail,** as `user.role_changed`, in the same transaction.
 
-Every admin runs the pass and is notified of every request; the first one, by
-when the account was made, is still the one the app names as the printer
-owner ("Ruben has been notified").
+Every admin runs the pass and is notified of every request; the owner is still
+the one the app names ("Ruben has been notified").
+
+Who the owner is, is a column (`user.isOwner`), and the database holds the rule
+as well as the action, so no code path can demote the owner by accident:
+
+```sql
+CREATE UNIQUE INDEX "user_single_owner" ON "user" ("isOwner") WHERE "isOwner";
+ALTER TABLE "user" ADD CONSTRAINT "user_owner_is_admin" CHECK (NOT "isOwner" OR "role" = 'admin');
+```
 
 Until #129 a partial unique index allowed exactly one admin row; the
 `allow_co_admins` migration dropped it.

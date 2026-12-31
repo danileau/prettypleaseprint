@@ -129,22 +129,22 @@ export async function getStoryOr404(storyId: number, actor: Actor) {
 // ---------------------------------------------------------------------------
 
 /**
- * The printer owner: the first admin, by when the account was made — the one
- * the seed created, on every instance that has not changed hands. With
- * co-admins (#129) this is still the person the app names ("Ruben has been
- * notified"), so the copy reads the same whoever else helps run the printer;
- * notifications go to every admin (`notifyAdmins`). Ordered, so "the first" is
- * the same on every request rather than whichever row Postgres returns.
+ * The printer owner: the admin with `isOwner`, which is the one the seed
+ * created until they hand it over (`transferOwnership`). With co-admins (#129)
+ * this is still the person the app names ("Ruben has been notified"), so the
+ * copy reads the same whoever else helps run the printer; notifications go to
+ * every admin (`notifyAdmins`). Seniority is only the tie-break for a database
+ * where nobody is marked yet, until the next seed marks somebody.
  */
 export const printerOwner = cache(() =>
-  db.user.findFirst({ where: { role: "admin" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
+  db.user.findFirst({ where: { role: "admin" }, orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }, { id: "asc" }] }),
 );
 
 /** Everyone who runs the printer (#129): the owner first, then by seniority. */
 export const admins = cache(() =>
   db.user.findMany({
     where: { role: "admin" },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }, { id: "asc" }],
     select: { id: true },
   }),
 );

@@ -369,15 +369,33 @@ Anybody who helps run the printer can be made an admin on the guest list
 (`/admin/invites`, **Make an admin?** on their row), and made a member again
 the same way. It asks for a fresh sign-in, signs the person out so their next
 sign-in has the new role, and goes on the audit trail. Every admin runs the
-pass and is told about every request; the owner from `ADMIN_EMAIL` is still the
-one the app names. Nobody can change their own role, so there is always at
-least one admin. The rules are in
+pass and is told about every request; the printer owner is still the one the
+app names. Nobody can change their own role, and no other admin can make the
+owner a member. The rules are in
 [Authentication](authentication.md#admins-one-to-begin-with-more-by-promotion).
+
+**When the printer changes hands,** the owner makes the next one an admin, then
+uses **Hand the printer over?** on their row. `ADMIN_EMAIL` only names the
+first owner: a deploy never takes the printer back, it says in the `migrate`
+log that the owner is somebody else now. Set `ADMIN_EMAIL` and `ADMIN_NAME` to
+the new owner's to stop that message.
+
+If the owner is gone and cannot hand it over, whoever runs the server can, for
+somebody who is an admin already:
+
+```bash
+docker compose --env-file .env.docker -f docker-compose.prod.yml \
+  exec -T db psql -U ppp -d ppp -1 -v ON_ERROR_STOP=1 <<'SQL'
+UPDATE "user" SET "isOwner" = false WHERE "isOwner";
+UPDATE "user" SET "isOwner" = true WHERE "email" = 'new.owner@example.com';
+SQL
+```
 
 **Before rolling back to v0.5.0 or earlier, make the other admins members
 again.** Those versions expect exactly one admin. With several they still
 start, but notifications go to whichever admin the database returns first,
-and their seed stops a deploy if that is not `ADMIN_EMAIL`.
+and their seed stops a deploy if that is not `ADMIN_EMAIL`. If the printer has
+changed hands, set `ADMIN_EMAIL` to the owner's address too.
 
 ### There is no object store
 

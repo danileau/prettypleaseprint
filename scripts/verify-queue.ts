@@ -13,10 +13,13 @@ import "./_env";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
+import { PrismaClient } from "@prisma/client";
+
 import { db } from "../src/lib/db";
 import { clientIpFrom, ipSource } from "../src/lib/client-ip";
 import { BOARD, nextStatus, storyRef as storyRefOf } from "../src/lib/scope";
 import { CONTRIBUTORS } from "../src/lib/contributors";
+import { issuePasswordSetupUrl } from "../src/lib/password-reset";
 import { ensureCredentials, signInWithPassword, usernameFor } from "./_accounts";
 
 const APP = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
@@ -146,7 +149,7 @@ async function main() {
   // Co-admins a killed run promoted (#129) and never put back.
   await db.user.deleteMany({ where: { role: "admin", email: { endsWith: "@office.example" } } });
 
-  const admin = await db.user.findFirst({ where: { role: "admin" }, orderBy: { createdAt: "asc" } });
+  const admin = await db.user.findFirst({ where: { role: "admin" }, orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }] });
   if (!admin) throw new Error("No admin — run npm run db:seed");
   const ayla = await db.user.create({
     data: { email: "ayla@office.example", name: "Ayla Berg", initials: "AY",
@@ -585,6 +588,7 @@ async function main() {
   {
     // Fresh sessions: making an admin asks for a sign-in under five minutes old.
     ruben = await signIn(admin);
+    check("the seeded admin is the printer owner", admin.isOwner);
     const sam = await db.user.create({
       data: { email: "sam@office.example", name: "Sam Ito", initials: "SI",
               role: "client", emailVerified: true, invitedById: admin.id },
@@ -607,11 +611,15 @@ async function main() {
     await client.raw(`${APP}/admin/invites`, { method: "POST", body: clientTry });
     check("a member cannot make anybody an admin", (await roleOf(sam.id)) === "client");
 
+    // A reset link from while Sam was a member must not open an admin's account.
+    await issuePasswordSetupUrl(sam.id);
     const promoted = await ruben.submit(`${APP}/admin/invites`, list, roleForm(list, sam.id), {});
     check("the owner makes Sam an admin", promoted.status < 400 && (await roleOf(sam.id)) === "admin", `status ${promoted.status}`);
     check("on the audit trail, from member to admin",
           (await db.auditEvent.count({ where: { action: "user.role_changed", actorId: admin.id, subject: sam.email,
             detail: { path: ["to"], equals: "admin" } } })) === 1);
+    check("a reset link still out for Sam stops working",
+          (await db.verification.count({ where: { value: sam.id } })) === 0);
     check("which signs Sam out everywhere", (await db.session.count({ where: { userId: sam.id } })) === 0);
     samB = await signIn(sam);
     check("and signed in again, Sam has the pass", (await samB.go(`${APP}/queue`)).status === 200);
@@ -619,7 +627,7 @@ async function main() {
     check("the guest list marks Sam an admin, with no reset or suspend control on the row",
           list.includes("Make a member?") &&
             !(list.match(/<form\b[\s\S]*?<\/form>/g) ?? []).some(
-              (f) => f.includes(`value="${sam.id}"`) && (f.includes('name="revoke"') || !f.includes('name="role"'))));
+              (f) => f.includes(`value="${sam.id}"`) && !f.includes('name="role"') && !f.includes('name="handOver"')));
 
     // Every admin hears about a member's request and comment.
     const asked = await makeStory(ayla.id, "For both of you", "Requested");
@@ -637,7 +645,7 @@ async function main() {
 
     // The guards hold for a crafted post as well as for the page.
     const samList = await (await samB.go(`${APP}/admin/invites`)).text();
-    const self = await samB.submit(`${APP}/admin/invites`, samList, roleForm(samList, admin.id), { userId: sam.id, role: "client" });
+    const self = await samB.submit(`${APP}/admin/invites`, samList, roleForm(samList, ayla.id), { userId: sam.id, role: "client" });
     check("nobody changes their own role", (await roleOf(sam.id)) === "admin" && (await self.text()).includes("your own role"));
     await ruben.submit(`${APP}/admin/invites`, list, formIndexContaining(list, 'name="revoke"'), { userId: sam.id, revoke: "true" });
     check("an admin cannot be suspended — make them a member first",
@@ -668,23 +676,84 @@ async function main() {
           stranger.includes("ADMIN_EMAIL names nobody") && !(await db.user.findUnique({ where: { email: "nobody@office.example" } })),
           stranger.slice(-300));
 
-    // Two admins demoting each other at once must not leave none.
-    const [byRuben, bySam] = [roleForm(list, sam.id), roleForm(samList, admin.id)];
+    // The owner: no other admin can make them a member, and only they can
+    // hand the printer over.
+    const ownerIds = async () => (await db.user.findMany({ where: { isOwner: true }, select: { id: true } })).map((u) => u.id).join();
+    const handForm = (html: string, userId: string) =>
+      (html.match(/<form\b[\s\S]*?<\/form>/g) ?? []).findIndex(
+        (f) => f.includes('name="handOver"') && f.includes(`value="${userId}"`));
+    check("a co-admin sees the owner marked Owner, with no control on the row",
+          /Owner\s*<\/span>/.test(rendered(samList)) && !samList.includes(`value="${admin.id}"`));
+    const coup = await samB.submit(`${APP}/admin/invites`, samList, roleForm(samList, ayla.id), { userId: admin.id, role: "client" });
+    check("a co-admin cannot make the owner a member, whatever they post",
+          (await roleOf(admin.id)) === "admin" && (await coup.text()).includes("They own the printer"));
+    // A client with logging off: the refusal is the expected result.
+    const quiet = new PrismaClient({ log: [] });
+    const refused = await quiet.user.update({ where: { id: admin.id }, data: { role: "client" } }).then(() => false, () => true);
+    const second = await quiet.user.update({ where: { id: sam.id }, data: { isOwner: true } }).then(() => false, () => true);
+    await quiet.$disconnect();
+    check("nor can anything else: the database refuses it", refused && (await roleOf(admin.id)) === "admin");
+    check("and it refuses a second owner", second && (await ownerIds()) === admin.id);
+
+    check("a co-admin is not offered to hand the printer over", !samList.includes('name="handOver"'));
+    const kim = await db.user.create({
+      data: { email: "kim@office.example", name: "Kim Vos", initials: "KV",
+              role: "admin", emailVerified: true, invitedById: admin.id },
+    });
+    const kimB = await signIn(kim);
+    list = await (await ruben.go(`${APP}/admin/invites`)).text();
+    const hand = handForm(list, sam.id);
+    check("the owner is, on an admin's row and not on a member's", hand >= 0 && handForm(list, ayla.id) < 0);
+    // The owner's own form, posted by a co-admin.
+    const grab = await kimB.submit(`${APP}/admin/invites`, list, hand, { userId: kim.id });
+    const grabSam = await kimB.submit(`${APP}/admin/invites`, list, hand, {});
+    check("and a co-admin who posts it anyway is refused",
+          (await ownerIds()) === admin.id && grab.status < 500 && (await grabSam.text()).includes("Only the printer owner"));
+    const toMember = await ruben.submit(`${APP}/admin/invites`, list, hand, { userId: ayla.id });
+    check("the printer is not handed to a member",
+          (await ownerIds()) === admin.id && (await toMember.text()).includes("Make them an admin first"));
+
+    // Two co-admins demoting each other at once must not both win.
+    const kimList = await (await kimB.go(`${APP}/admin/invites`)).text();
+    const samNow = await (await samB.go(`${APP}/admin/invites`)).text();
     await Promise.all([
-      ruben.submit(`${APP}/admin/invites`, list, byRuben, {}),
-      samB.submit(`${APP}/admin/invites`, samList, bySam, {}),
+      kimB.submit(`${APP}/admin/invites`, kimList, roleForm(kimList, sam.id), {}),
+      samB.submit(`${APP}/admin/invites`, samNow, roleForm(samNow, kim.id), {}),
     ]);
-    const left = await db.user.count({ where: { role: "admin", id: { in: [admin.id, sam.id] } } });
-    check("two admins demoting each other at once leave exactly one", left === 1, `${left} admins left`);
+    const left = await db.user.count({ where: { role: "admin", id: { in: [kim.id, sam.id] } } });
+    check("two admins demoting each other at once leave one of them", left === 1, `${left} left`);
     check("and each change that happened is on the trail",
           (await db.auditEvent.count({ where: { action: "user.role_changed", detail: { path: ["to"], equals: "client" } } })) === 1);
 
-    const afterRace = seed(admin.email);
-    check("the seed runs whichever of them won, the owner demoted included", afterRace === "ok", afterRace.slice(-300));
+    // Handing over, to Sam whichever of them won.
+    await db.user.update({ where: { id: sam.id }, data: { role: "admin" } });
+    list = await (await ruben.go(`${APP}/admin/invites`)).text();
+    await ruben.submit(`${APP}/admin/invites`, list, handForm(list, sam.id), {});
+    check("the owner hands the printer to Sam, and stays an admin",
+          (await ownerIds()) === sam.id && (await roleOf(admin.id)) === "admin");
+    check("on the audit trail",
+          (await db.auditEvent.count({ where: { action: "user.ownership_transferred", actorId: admin.id, subject: sam.email } })) === 1);
+    list = await (await ruben.go(`${APP}/admin/invites`)).text();
+    check("and can no longer take it back", !list.includes('name="handOver"') && roleForm(list, sam.id) < 0);
 
-    // Put the owner back if Sam won, and take Sam out.
-    if ((await roleOf(admin.id)) !== "admin") await db.user.update({ where: { id: admin.id }, data: { role: "admin" } });
-    await db.user.delete({ where: { id: sam.id } });
+    samB = await signIn(sam);
+    const samOwns = await (await samB.go(`${APP}/admin/invites`)).text();
+    await samB.submit(`${APP}/admin/invites`, samOwns, roleForm(samOwns, admin.id), {});
+    check("the new owner can make the old one a member", (await roleOf(admin.id)) === "client");
+
+    // The deploy after that: ADMIN_EMAIL still names Ruben, now a member.
+    await db.account.updateMany({ where: { userId: sam.id, providerId: "credential" }, data: { password: null } });
+    const links = await db.verification.count();
+    const afterHandOver = seed(admin.email);
+    check("the seed runs after the printer changed hands", afterHandOver === "ok", afterHandOver.slice(-300));
+    check("and leaves the owner, the roles and the names as the app has them",
+          (await ownerIds()) === sam.id && (await roleOf(admin.id)) === "client" &&
+            (await db.user.findUniqueOrThrow({ where: { id: sam.id } })).name === sam.name);
+    check("and mints no way into the new owner's account", (await db.verification.count()) === links);
+
+    // Put the owner back, and take the others out.
+    await db.user.deleteMany({ where: { id: { in: [sam.id, kim.id] } } });
+    await db.user.update({ where: { id: admin.id }, data: { role: "admin", isOwner: true } });
     ruben = await signIn(admin);
     check("one admin again, the owner", (await db.user.count({ where: { role: "admin" } })) === 1 && (await roleOf(admin.id)) === "admin");
   }
