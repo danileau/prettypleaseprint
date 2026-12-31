@@ -6,6 +6,7 @@ import { useFormStatus } from "react-dom";
 import { setPassword, type SetPasswordState } from "./actions";
 import { PASSWORD_MIN, USERNAME_MAX, USERNAME_MIN } from "@/lib/auth-rules";
 import { Button, Input, Label, Notice } from "@/components/ui";
+import { withoutActionFields } from "@/lib/form-action-fields";
 
 function Submit() {
   const { pending } = useFormStatus();
@@ -30,7 +31,7 @@ export function SetPasswordForm({
   );
 
   return (
-    <form action={formAction} className="flex flex-col gap-[17.6px]">
+    <form ref={withoutActionFields} action={formAction} className="flex flex-col gap-[17.6px]">
       <input type="hidden" name="token" value={token} />
 
       {needsUsername && (

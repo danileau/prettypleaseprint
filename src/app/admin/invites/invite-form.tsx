@@ -5,6 +5,7 @@ import { useFormStatus } from "react-dom";
 import { sendInviteAction, type InviteFormState } from "./actions";
 import { Button, Input, Label, Notice } from "@/components/ui";
 import { HandoverLink } from "@/components/handover-link";
+import { withoutActionFields } from "@/lib/form-action-fields";
 
 function Submit() {
   const { pending } = useFormStatus();
@@ -21,6 +22,8 @@ export function InviteForm() {
     {},
   );
   const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => withoutActionFields(formRef.current), []);
 
   useEffect(() => {
     if (state.sent) formRef.current?.reset();
