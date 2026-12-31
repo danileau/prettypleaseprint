@@ -15,6 +15,7 @@ import {
   MAX_BYTES,
   type Rejection,
 } from "../src/lib/models";
+import { attachmentDisposition, uploadName } from "../src/lib/filenames";
 
 let passed = 0;
 const failures: string[] = [];
@@ -276,6 +277,25 @@ check("filename traversal is stripped",
       safeFilename("../../etc/passwd.stl") === "passwd.stl");
 check("unicode filenames survive",
       safeFilename("rapport été (v2).stl") === "rapport été (v2).stl");
+{
+  const sent = uploadName(`Boîte d'atelier; "v2" a=b c:d.3mf`);
+  check("a name is uploaded without what a CRS firewall refuses",
+        sent === "Boîte d\u2019atelier, v2 a-b c-d.3mf", sent);
+
+  const plain = attachmentDisposition("hook (v2).stl");
+  check("a plain name is downloaded under one spelling",
+        plain === 'attachment; filename="hook (v2).stl"', plain);
+
+  // Past U+00FF, a decomposed accent, no letter to fall back on, half an emoji.
+  const awkward = ["Boîte d\u2019atelier.3mf", "e\u0301te\u0301.stl", "模型.stl", "cat \ud83d.stl", 'a"\r\nx: y.stl'];
+  const headers = awkward.map(attachmentDisposition);
+  check("any name makes a header that can be sent",
+        headers.every((h) => /^[\x20-\x7e]+$/.test(h) && h.split('"').length === 3),
+        JSON.stringify(headers));
+  check("and the real name is still in it",
+        headers[0] === "attachment; filename=\"Boite d'atelier.3mf\"; filename*=UTF-8''Bo%C3%AEte%20d%E2%80%99atelier.3mf",
+        headers[0]);
+}
 
 console.info(
   `\n${passed} checks passed, ${failures.length} failed` +

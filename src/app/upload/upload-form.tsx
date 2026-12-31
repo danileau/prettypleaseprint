@@ -22,6 +22,7 @@ import {
 
 /** One owner-managed tip option, passed from the server (see upload/page.tsx). */
 type Benefit = { label: string; preferred: boolean };
+import { uploadName } from "@/lib/filenames";
 import { SOURCE_LABEL, identifySource, type ImportSource } from "@/lib/import-source";
 import { Button, Label, Notice } from "@/components/ui";
 import { ColorSwatch } from "@/components/color-swatch";
@@ -339,7 +340,7 @@ export function UploadForm({
     if (!file) return;
 
     const body = new FormData();
-    body.set("file", file);
+    body.set("file", file, uploadName(file.name));
     body.set("title", title);
     body.set("material", material);
     body.set("colorName", color);

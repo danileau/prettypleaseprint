@@ -369,6 +369,17 @@ async function main() {
         (ownFetch.headers.get("cache-control") ?? "").includes("no-store"),
         ownFetch.headers.get("cache-control") ?? "");
 
+  // A header stops at U+00FF, so this name used to be a 500 for everyone.
+  const curly = "Bo\u00eete d\u2019atelier.stl";
+  const curlyRes = await upload(aylaB, curly, binaryStl(10, 10, 10));
+  const curlyId = curlyRes.status === 200 ? ((await curlyRes.json()) as { id: number }).id : 0;
+  const curlyFetch = await aylaB.raw(`${APP}/api/models/${curlyId}`);
+  const curlyHeader = curlyFetch.headers.get("content-disposition") ?? "";
+  check("a name past Latin-1 downloads, under that name",
+        curlyFetch.status === 200 && curlyHeader.includes(`filename*=UTF-8''${encodeURIComponent(curly)}`),
+        `upload ${curlyRes.status}, download ${curlyFetch.status} ${curlyHeader}`);
+  await db.story.deleteMany({ where: { id: curlyId } });
+
   const otherFetch = await jonasB.raw(modelUrl);
   check("another client gets 404, not 403", otherFetch.status === 404, `status ${otherFetch.status}`);
   check("a refused fetch is recorded",
