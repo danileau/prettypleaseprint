@@ -9,7 +9,7 @@ import { requireFreshAuth } from "@/lib/reauth";
 import { authMethods } from "@/lib/auth-methods";
 import { getTranslations } from "next-intl/server";
 import { record } from "@/lib/audit";
-import { changeRole } from "@/lib/roles";
+import { changeRole, transferOwnership } from "@/lib/roles";
 import { passwordResetEmail, sendMail, voiceFor } from "@/lib/email";
 import {
   createInvite,
@@ -145,24 +145,30 @@ export async function resetPasswordAction(
 
   const target = await db.user.findUnique({
     where: { id: userId },
-    select: { id: true, email: true, name: true, preferredLocale: true, role: true },
+    select: { id: true, email: true, name: true, preferredLocale: true },
   });
   if (!target) return { error: "No such member." };
-  // Not for an admin (#129): with co-admins, a reset link for another admin
-  // would let one take over the other's account. Admins look after their own
-  // sign-in; the guest list renders no control for it.
-  if (target.role === "admin") return { error: "An admin's password is not reset from here." };
 
-  let url: string;
+  let url: string | null;
   try {
-    // Any earlier link goes first: "reset it again" should leave exactly one
-    // live link, and the older one is the likelier to have gone astray.
-    await revokePasswordSetupLinks(target.id);
-    url = await issuePasswordSetupUrl(target.id);
+    url = await db.$transaction(async (tx) => {
+      // Not for an admin (#129): with co-admins, a reset link for another
+      // admin would let one take over the other's account. Admins look after
+      // their own sign-in; the guest list renders no control for it. Read
+      // under a lock, so a promotion cannot land between this and the link.
+      const [row] = await tx.$queryRaw<Array<{ role: string }>>`
+        SELECT "role"::text AS "role" FROM "user" WHERE "id" = ${target.id} FOR UPDATE`;
+      if (row?.role !== "client") return null;
+      // Any earlier link goes first: "reset it again" should leave exactly one
+      // live link, and the older one is the likelier to have gone astray.
+      await revokePasswordSetupLinks(target.id, tx);
+      return issuePasswordSetupUrl(target.id, tx);
+    });
   } catch (error) {
     console.error("password reset failed", error);
     return { error: "That link could not be created. Try again." };
   }
+  if (!url) return { error: "An admin's password is not reset from here." };
 
   // A transport that refuses is treated as no transport: the link already
   // exists, and showing it to the admin beats losing it to a bounced send.
@@ -224,23 +230,22 @@ export async function setMemberAccessAction(
 
   const target = await db.user.findUnique({
     where: { id: userId },
-    select: { id: true, email: true, name: true, role: true, banned: true },
+    select: { id: true, email: true, name: true },
   });
   if (!target) return { error: "No such member." };
 
   // An admin is not suspended while they are one: make them a member first
   // (#129). That keeps the last admin from being locked out by this door, and
   // it is here rather than only in the UI, which renders no control for them.
-  if (target.role === "admin") {
-    return { error: "An admin cannot be suspended. Make them a member first." };
-  }
-
-  await db.user.update({
-    where: { id: target.id },
+  // The role is part of the write, so a promotion at the same moment cannot
+  // leave a suspended admin.
+  const { count } = await db.user.updateMany({
+    where: { id: target.id, role: "client" },
     data: revoke
       ? { banned: true, banReason: `Access revoked by ${admin.name}`, banExpires: null }
       : { banned: false, banReason: null, banExpires: null },
   });
+  if (count === 0) return { error: "An admin cannot be suspended. Make them a member first." };
 
   if (revoke) {
     // Shut the door they are already through, not only the one they would
@@ -261,8 +266,8 @@ export async function setMemberAccessAction(
 
 /**
  * Make a member an admin, or an admin a member again (#129). The rules — not
- * yourself, not a suspended account, never the last admin, sessions ended,
- * on the audit trail — are `changeRole`'s, in src/lib/roles.ts.
+ * yourself, not the owner, not a suspended account, sessions ended, on the
+ * audit trail — are `changeRole`'s, in src/lib/roles.ts.
  */
 export async function setMemberRoleAction(
   _prev: InviteFormState,
@@ -280,6 +285,7 @@ export async function setMemberRoleAction(
     return {
       error: {
         self: "You cannot change your own role. Another admin can.",
+        owner: "They own the printer. Only they can hand it over.",
         missing: "No such member.",
         suspended: "Restore their access before making them an admin.",
         unchanged: role === "admin" ? "They are already an admin." : "They are already a member.",
@@ -289,5 +295,35 @@ export async function setMemberRoleAction(
   }
 
   revalidatePath("/admin/invites");
+  return { sent: outcome.email };
+}
+
+/**
+ * Hand the printer over: another admin becomes the owner, and whoever did it
+ * stays an admin the new owner can make a member. `transferOwnership` holds the
+ * rules, in src/lib/roles.ts.
+ */
+export async function transferOwnershipAction(
+  _prev: InviteFormState,
+  formData: FormData,
+): Promise<InviteFormState> {
+  const admin = await requireAdmin();
+  // Not something a borrowed session should be able to give away.
+  await requireFreshAuth("/admin/invites");
+
+  const outcome = await transferOwnership(admin, String(formData.get("userId") ?? ""));
+  if (!outcome.ok) {
+    return {
+      error: {
+        self: "You already own the printer.",
+        "not-owner": "Only the printer owner can hand it over.",
+        missing: "No such member.",
+        "not-admin": "Make them an admin first.",
+      }[outcome.reason],
+    };
+  }
+
+  // The whole app: the owner's name is in its copy.
+  revalidatePath("/", "layout");
   return { sent: outcome.email };
 }

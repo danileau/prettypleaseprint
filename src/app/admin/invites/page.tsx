@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Invite } from "@prisma/client";
 
 import { db } from "@/lib/db";
-import { requireAdmin } from "@/lib/authz";
+import { printerOwner, requireAdmin } from "@/lib/authz";
 import { INVITE_TTL_DAYS } from "@/lib/invites";
 import { RESET_TTL_MINUTES } from "@/lib/password-reset";
 import { getTranslations } from "next-intl/server";
@@ -13,6 +13,7 @@ import { Kicker, Notice, StatusChip } from "@/components/ui";
 import { InviteForm } from "./invite-form";
 import { ResetPassword } from "@/components/reset-password";
 import { MemberRole } from "@/components/member-role";
+import { HandOver } from "@/components/hand-over";
 import { MemberAccess } from "@/components/member-access";
 import { resendInviteAction, revokeInviteAction } from "./actions";
 
@@ -57,7 +58,7 @@ function relative(date: Date): string {
 export default async function InvitesPage() {
   const admin = await requireAdmin();
 
-  const [invites, memberList] = await Promise.all([
+  const [invites, memberList, owner] = await Promise.all([
     db.invite.findMany({
       orderBy: { createdAt: "desc" },
       take: 100,
@@ -70,7 +71,9 @@ export default async function InvitesPage() {
       orderBy: [{ role: "desc" }, { name: "asc" }],
       select: { id: true, name: true, email: true, initials: true, banned: true, role: true },
     }),
+    printerOwner(),
   ]);
+  const youOwnIt = owner?.id === admin.id;
   const members = memberList.length;
 
   const open = invites.filter((i) => stateOf(i) === "Pending");
@@ -134,7 +137,7 @@ export default async function InvitesPage() {
                       {m.name}
                       {m.role === "admin" && (
                         <span className="ml-[8px] rounded-chip border-2 border-ink bg-sun px-[8px] py-[1px] font-mono text-[10.5px] font-bold uppercase tracking-[0.06em] text-ink">
-                          Admin
+                          {m.id === owner?.id ? "Owner" : "Admin"}
                         </span>
                       )}
                       {m.banned && (
@@ -167,8 +170,13 @@ export default async function InvitesPage() {
                         expiresInMinutes={RESET_TTL_MINUTES}
                       />
                     )}
-                    {!m.banned && (
+                    {/* Nobody makes the owner a member; they hand the printer
+                        over first, and only they can. */}
+                    {!m.banned && m.id !== owner?.id && (
                       <MemberRole userId={m.id} name={m.name.split(" ")[0] ?? m.name} admin={m.role === "admin"} />
+                    )}
+                    {youOwnIt && m.role === "admin" && !m.banned && (
+                      <HandOver userId={m.id} name={m.name.split(" ")[0] ?? m.name} />
                     )}
                     {m.role !== "admin" && (
                       <MemberAccess

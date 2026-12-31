@@ -24,9 +24,9 @@ function Submit({ promote, name }: { promote: boolean; name: string }) {
  *
  * Behind a disclosure, like revoking access, because it is not an everyday
  * action and it hands over the whole admin surface: the pass, the guest list,
- * settings, mail and the audit log. Never rendered on your own row — nobody
- * changes their own role, which is what keeps the last admin in place — and
- * the action holds that rule whatever the page shows (src/lib/roles.ts).
+ * settings, mail and the audit log. Never rendered on your own row, nor on the
+ * owner's — nobody changes their own role, nobody makes the owner a member —
+ * and the action holds both whatever the page shows (src/lib/roles.ts).
  */
 export function MemberRole({ userId, name, admin }: { userId: string; name: string; admin: boolean }) {
   const [state, formAction] = useActionState<InviteFormState, FormData>(setMemberRoleAction, {});

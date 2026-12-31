@@ -12,11 +12,13 @@ Notable changes. Every entry names a released version; deployments pin
   member?** takes them away again. It asks for a fresh sign-in, signs the
   person out so their next sign-in has the new role, and is recorded as
   `user.role_changed`. Every admin is told about every request, comment and
-  withdrawal; the owner from `ADMIN_EMAIL` is still the one the app names.
-  Nobody changes their own role, so there is always an admin left, even when
-  two demote each other at once. An admin cannot be suspended, or have their
-  password reset from the guest list, until they are a member again. One
-  migration drops the index that allowed a single admin. **Before rolling back
+  withdrawal; the printer owner is still the one the app names. Nobody changes
+  their own role, and **no admin can make the owner a member**: the owner
+  hands the printer over first, with **Hand the printer over?** on another
+  admin's row, and stays an admin. An admin cannot be suspended, or have their
+  password reset from the guest list, until they are a member again. Two
+  migrations: one drops the index that allowed a single admin, the other marks
+  the owner, starting with the earliest admin. **Before rolling back
   to v0.5.0, make the other admins members again** — see
   [More than one admin](docs/deployment.md#more-than-one-admin).
 

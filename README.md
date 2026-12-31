@@ -190,7 +190,7 @@ with commentary is [`.env.docker.example`](.env.docker.example).
 | `APP_URL` | **yes** | The origin the browser sees, including scheme. Cookies, invitation links and the WebAuthn relying party derive from it. Must be `https://` in production. |
 | `PASSKEY_RP_ID` | **yes** | Registrable domain, no scheme or port. **Permanent** — changing it kills every enrolled passkey. |
 | `PASSKEY_RP_NAME` | | Shown in the browser's passkey prompt. The owner changes it under **Settings**; set here, it is pinned and locked there. |
-| `ADMIN_EMAIL` / `ADMIN_NAME` | **yes** | The first admin, the printer owner, created on first start. More are made on the guest list. |
+| `ADMIN_EMAIL` / `ADMIN_NAME` | **yes** | The first admin, the printer owner, created on first start. More are made on the guest list, where the owner can also hand the printer over. |
 | `DATA_ROOT` | | Where the database and uploads live on disk. Default `./data`. |
 | `SMTP_URL` | | SMTP transport, e.g. `smtps://user:pass@host:465`. **Leave unset and the app still works** — links are shown to the admin to hand over and notifications stay in the app. Test it from the owner's **Mail** page. |
 | `RESEND_API_KEY` | | Alternative to `SMTP_URL`; takes precedence. |

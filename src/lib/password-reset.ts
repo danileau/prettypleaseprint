@@ -2,6 +2,8 @@
 // this module under tsx to mint a link the same way the app does, and that
 // package only resolves inside a Next build. `@/lib/invites` is server-side
 // for the same reasons and carries none either.
+import type { Prisma } from "@prisma/client";
+
 import { db } from "@/lib/db";
 import { appUrl } from "@/lib/invites";
 import { authMethods } from "@/lib/auth-methods";
@@ -29,13 +31,13 @@ export { RESET_TTL_MINUTES };
  * it can set a password and must then use it, which is the whole difference
  * between this and the sign-in link it replaces.
  */
-export async function issuePasswordSetupUrl(userId: string): Promise<string> {
+export async function issuePasswordSetupUrl(userId: string, client: Prisma.TransactionClient = db): Promise<string> {
   // The belt to the guard in each caller: with passwords off, no link to set
   // one is ever minted.
   if (!authMethods().local) throw new Error("Passwords are off (AUTH_METHODS has no local), so there is none to set.");
   const token = newResetToken();
 
-  await db.verification.create({
+  await client.verification.create({
     data: {
       identifier: resetIdentifier(token),
       value: userId,
@@ -57,8 +59,8 @@ export async function issuePasswordSetupUrl(userId: string): Promise<string> {
  * is the bare user id, and the only other rows in this table are WebAuthn
  * challenges, whose value is always a JSON object.
  */
-export async function revokePasswordSetupLinks(userId: string): Promise<void> {
-  await db.verification.deleteMany({ where: { value: userId } });
+export async function revokePasswordSetupLinks(userId: string, client: Prisma.TransactionClient = db): Promise<void> {
+  await client.verification.deleteMany({ where: { value: userId } });
 }
 
 /**

@@ -49,13 +49,17 @@ model User {
   /// a safety net only — `databaseHooks.user.create.before` always sets it.
   initials String @default("??")
 
-  /// `admin` runs the printer; there is at least one (#129). The first, by
-  /// `createdAt`, is the one the app names as the printer owner. More are
-  /// made only by promoting a member on the guest list (src/lib/roles.ts),
-  /// which also keeps the last one from being demoted. Until #129 a partial
-  /// unique index (`user_single_admin`) allowed exactly one; the
-  /// allow_co_admins migration dropped it.
+  /// `admin` runs the printer; there is at least one (#129). More are made
+  /// only by promoting a member on the guest list (src/lib/roles.ts). Until
+  /// #129 a partial unique index (`user_single_admin`) allowed exactly one;
+  /// the allow_co_admins migration dropped it.
   role Role @default(client)
+
+  /// The printer owner: the admin the app names, and the one no other admin
+  /// can make a member. Moves only when they hand it over. At most one, and
+  /// always an admin: the partial unique index `user_single_owner` and the
+  /// CHECK `user_owner_is_admin`, both in the printer_owner migration.
+  isOwner Boolean @default(false)
 
   /// Who invited this user. Null for the seeded admin only.
   invitedById  String?

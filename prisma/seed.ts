@@ -1,5 +1,5 @@
 /**
- * Bootstraps the single admin — the printer owner.
+ * Bootstraps the first admin — the printer owner.
  *
  * This is the one account that is not created by an invitation, because
  * somebody has to be able to send the first one. It is written straight
@@ -49,38 +49,53 @@ async function main() {
     );
   }
 
-  // The printer owner is whoever ADMIN_EMAIL names. Since #129 there may be
-  // other admins, made on the guest list, so "an admin exists" is no longer a
-  // reason to stop: only an instance whose admins are all somebody else is
-  // refused — that is ADMIN_EMAIL changed by mistake, and seeding would make a
-  // stranger an admin. This runs on every deploy, so it must never fail on an
-  // instance the app itself put in a valid state.
+  // ADMIN_EMAIL names the first owner. After that the app decides (#129):
+  // admins are made on the guest list, and the owner hands the printer over
+  // there. So roles and ownership are read here and never changed — only an
+  // instance whose admins are all somebody else is refused, because that is
+  // ADMIN_EMAIL changed by mistake, and seeding would make a stranger an
+  // admin. This runs on every deploy, so it must never fail on an instance the
+  // app itself put in a valid state.
   const named = await db.user.findUnique({ where: { email } });
-  let admin;
   if (!named) {
-    const existingAdmin = await db.user.findFirst({ where: { role: "admin" }, orderBy: { createdAt: "asc" } });
+    const existingAdmin = await db.user.findFirst({
+      where: { role: "admin" },
+      orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }],
+    });
     if (existingAdmin) {
       throw new Error(
         `An admin already exists (${existingAdmin.email}), and ADMIN_EMAIL names nobody here. ` +
-          `To hand the printer over, change that user's email, or make the new owner an admin ` +
-          `on the guest list — seeding does not create a second admin.`,
+          `To hand the printer over, make the new owner an admin on the guest list and use ` +
+          `"Hand the printer over?" there — seeding does not create a second admin.`,
       );
     }
-    admin = await db.user.create({
-      data: { email, name, initials: initialsFor(name), role: "admin", emailVerified: true },
+    await db.user.create({
+      data: { email, name, initials: initialsFor(name), role: "admin", isOwner: true, emailVerified: true },
     });
-  } else if (named.role !== "admin") {
-    // Made a member on the guest list by another admin, or ADMIN_EMAIL names
-    // a member. Either way roles are the app's to decide now: said, not
-    // changed, and their name left as they have it.
-    console.warn(
-      `ADMIN_EMAIL (${email}) is a member here, not an admin — made a member on the guest list, ` +
-        `or ADMIN_EMAIL names somebody else. Roles are left as they are.`,
-    );
-    admin = named;
-  } else {
-    admin = await db.user.update({ where: { id: named.id }, data: { name, initials: initialsFor(name) } });
   }
+
+  // Nobody marked: a database whose only admin was made by an image from
+  // before the column, after its migration ran. The one ADMIN_EMAIL names,
+  // or else the earliest.
+  let owner = await db.user.findFirst({ where: { isOwner: true } });
+  if (!owner) {
+    const heir =
+      named?.role === "admin"
+        ? named
+        : await db.user.findFirst({ where: { role: "admin" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+    if (!heir) throw new Error(`Nobody here is an admin, and ${email} is a member. Make them one in the database.`);
+    owner = await db.user.update({ where: { id: heir.id }, data: { isOwner: true } });
+  }
+
+  if (owner.email === email) {
+    owner = await db.user.update({ where: { id: owner.id }, data: { name, initials: initialsFor(name) } });
+  } else {
+    console.warn(
+      `ADMIN_EMAIL (${email}) is not the printer owner any more: ${owner.email} is, handed over in the app. ` +
+        `Left as it is. Set ADMIN_EMAIL and ADMIN_NAME to theirs to stop this message.`,
+    );
+  }
+  const admin = owner;
 
   console.info(`Printer owner ready: ${admin.name} <${admin.email}>`);
 
@@ -144,6 +159,12 @@ async function main() {
     }
     return;
   }
+
+  // The link below is for whoever runs the deploy to open, so it is minted only
+  // for the owner that ADMIN_EMAIL names. Somebody handed the printer in the
+  // app already signs in their own way, perhaps without a password, and a way
+  // into their account does not belong in the deploy log.
+  if (admin.email !== email) return;
 
   // A `credential` account with a password is the thing that makes signing in
   // possible. A passkey creates no such row, so somebody who enrolled one and
