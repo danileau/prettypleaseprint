@@ -6,6 +6,7 @@ import { useFormStatus } from "react-dom";
 import { resetPasswordAction, type InviteFormState } from "@/app/admin/invites/actions";
 import { HandoverLink } from "@/components/handover-link";
 import { Notice } from "@/components/ui";
+import { withoutActionFields } from "@/lib/form-action-fields";
 
 function Submit() {
   const { pending } = useFormStatus();
@@ -53,7 +54,7 @@ export function ResetPassword({
       <summary className="stamp inline-block cursor-pointer list-none rounded-chip border-[3px] border-ink bg-porcelain px-[15px] py-[8px] text-[14px] font-bold text-ink hover:bg-sun">
         Forgotten password?
       </summary>
-      <form action={formAction} className="mt-[8px] max-w-[560px]">
+      <form ref={withoutActionFields} action={formAction} className="mt-[8px] max-w-[560px]">
         <input type="hidden" name="userId" value={userId} />
         <div className="rounded-card border-[3px] border-ink bg-cream-2 p-[11px]">
           <p className="m-0 mb-[8px] text-[13.5px] leading-[1.45] text-ink-2">
