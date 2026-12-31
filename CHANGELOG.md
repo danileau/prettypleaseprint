@@ -17,6 +17,16 @@ Notable changes. Every entry names a released version; deployments pin
 
 ### Fixed
 
+- **A model whose name holds a curly apostrophe, "œ" or an emoji could not be
+  downloaded.** The name went into `Content-Disposition` as it was, a header
+  stops at U+00FF, and the route answered 500: no download, no 3D view, no
+  slicer. The same for an accent as macOS spells it. The header now carries a
+  plain name and the real one beside it. Models already stored are fixed too.
+
+- **Behind an OWASP CRS firewall, a file named `Boîte d'atelier.3mf` could not
+  be uploaded.** An apostrophe, a quote, `;` or `=` in an uploaded name is
+  refused there (rule 920120). The form now sends a near neighbour instead.
+
 - **The deploy wizard could not read the release list under sudo on
   TrueNAS.** It stopped at "could not read the list" after a screenful of
   `sudo: argv[2] mismatch, expected …, got …`. Sudo with subcommand logging

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { currentUser, storyRef } from "@/lib/authz";
 import { storyScope, type Actor } from "@/lib/scope";
 import { record } from "@/lib/audit";
+import { attachmentDisposition } from "@/lib/filenames";
 import { readSlicerToken } from "@/lib/slicer-token";
 import { Readable } from "node:stream";
 
@@ -136,7 +137,7 @@ export async function GET(
       // Always known now, where S3 only sometimes reported it.
       "content-length": String(file.size),
       // Never let a browser decide to render a model file as something else.
-      "content-disposition": `attachment; filename="${story.filename.replace(/"/g, "")}"`,
+      "content-disposition": attachmentDisposition(story.filename),
       "cache-control": "private, no-store",
     },
   });
